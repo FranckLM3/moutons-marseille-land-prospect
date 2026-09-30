@@ -302,6 +302,8 @@ function updateFeedbackUI(parcelId) {
 
 // ── Carte ─────────────────────────────────────────────────────────────────
 const map = L.map('map', { zoomControl: false }).setView([43.3, 5.4], 12);
+// Les popups s'ouvrent sous les boutons du haut (Filtres, Couches) pour garder le ✕ cliquable
+L.Popup.mergeOptions({ autoPanPaddingTopLeft: L.point(5, 70) });
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.control.scale({ metric: true, imperial: false, position: 'bottomright' }).addTo(map);
 
@@ -384,6 +386,8 @@ setTimeout(() => loadCommunesGeo(), 0);
   // Caché au démarrage — visible uniquement une fois un itinéraire chargé
   layerCtrlInstance.getContainer().style.display = 'none';
   window._layerCtrlEl = layerCtrlInstance.getContainer();
+  map.on('popupopen',  () => window._layerCtrlEl.classList.add('popup-open'));
+  map.on('popupclose', () => window._layerCtrlEl.classList.remove('popup-open'));
 })();
 
 // ── Chargement ────────────────────────────────────────────────────────────
@@ -1028,6 +1032,7 @@ document.addEventListener('keydown', (event) => {
 // ── Itinéraire ────────────────────────────────────────────────────────────
 let routeLayer        = null;
 let routeParcelsLayer = null;
+let routeSelectedLayer = null;  // parcelles ajoutées (vert)
 let routeMarkers      = [];
 let routeCoords       = [];   // polyligne du tracé ORS [{lat,lng},...] — utilisée pour le corridor
 let geocodeCache      = {};
@@ -1037,9 +1042,14 @@ let selectedParcels   = [];   // [{feature, center, id}] — ajoutées par clic
 let candidateParcels  = [];   // toutes les parcelles candidates visibles
 let _wpCount          = 0;    // compteur IDs champs étapes
 
+// Zone de recherche d'adresses : région PACA
+const PACA_DEPTS   = ['04', '05', '06', '13', '83', '84'];
+const PACA_VIEWBOX = '4.2,45.2,7.8,42.9'; // lon_min,lat_max,lon_max,lat_min
+const AC_MAX_ITEMS = 6;
+
 async function geocode(address) {
   if (geocodeCache[address]) return geocodeCache[address];
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(address)}`;
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&viewbox=${PACA_VIEWBOX}&bounded=1&q=${encodeURIComponent(address)}`;
   const res = await fetch(url, { headers: { 'Accept-Language': 'fr' } });
   const data = await res.json();
   if (!data.length) throw new Error(`Adresse introuvable : "${address}"`);
@@ -1100,10 +1110,14 @@ function setupAddressAutocomplete(input) {
     if (q.length < 2) { removeDropdown(); return; }
     _acTimer = setTimeout(async () => {
       try {
-        const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&limit=6&autocomplete=1`;
+        const c = map.getCenter();
+        const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&limit=20&autocomplete=1&lat=${c.lat}&lon=${c.lng}`;
         const r = await fetch(url);
         const d = await r.json();
-        const items = (d.features || []).map(f => ({
+        const items = (d.features || [])
+          .filter(f => PACA_DEPTS.includes((f.properties.postcode || '').slice(0, 2)))
+          .slice(0, AC_MAX_ITEMS)
+          .map(f => ({
           label: f.properties.label,
           lat: f.geometry.coordinates[1],
           lng: f.geometry.coordinates[0],
@@ -1276,9 +1290,10 @@ function orderAlongRoute(ptA, ptB, parcelles) {
 function _clearRouteLayers() {
   if (routeLayer)        { map.removeLayer(routeLayer);        routeLayer = null; }
   if (routeParcelsLayer) { map.removeLayer(routeParcelsLayer); routeParcelsLayer = null; }
-  map.eachLayer(l => { if (l._routeSelected) map.removeLayer(l); });
+  if (routeSelectedLayer) { map.removeLayer(routeSelectedLayer); routeSelectedLayer = null; }
   routeMarkers.forEach(m => map.removeLayer(m));
   routeMarkers = [];
+  _refreshLayerRows();
 }
 
 // ── Corridor in-memory ────────────────────────────────────────────────────
@@ -1528,19 +1543,17 @@ async function computeRoute(keepSelected = false) {
 
     // Parcelles sélectionnées en vert
     if (orderedSelected.length) {
-      const selLayer = L.geoJSON(
+      routeSelectedLayer = L.geoJSON(
         { type: 'FeatureCollection', features: orderedSelected.map(p => p.feature) },
         {
           style: { fillColor: '#4ade80', fillOpacity: 0.7, color: '#fff', weight: 2, opacity: 0.9 },
           onEachFeature: (feature, layer) => {
-            layer._routeSelected = true;
             layer.bindPopup(() => buildPopup(feature), { maxWidth: 440, minWidth: 340 });
             layer.on('mouseover', function() { this.setStyle({ fillOpacity: 0.9, weight: 3 }); });
           },
         }
       );
-      _addLayerIfVisible(selLayer, 'terrains');
-      selLayer.eachLayer(l => { l._routeSelected = true; });
+      _addLayerIfVisible(routeSelectedLayer, 'terrains');
     }
 
     // Marqueurs
@@ -1692,6 +1705,7 @@ function clearRoute() {
   lastPtA = null; lastPtB = null;
   document.getElementById('route-result').innerHTML = '';
   setRouteStatus('', '');
+  _renderFilters(); // computeRoute a retiré les parcelles du filtre : on les remet
 }
 
 function setRouteStatus(msg, cls) {
@@ -1852,7 +1866,7 @@ function _getLayerRefs(key) {
       if (currentLayer)       refs.push(currentLayer);
       if (routeParcelsLayer)  refs.push(routeParcelsLayer);
       if (kmlParcelLayer)     refs.push(kmlParcelLayer);
-      map.eachLayer(l => { if (l._routeSelected) refs.push(l); });
+      if (routeSelectedLayer) refs.push(routeSelectedLayer);
       break;
     case 'route':
       if (routeLayer)     refs.push(routeLayer);
@@ -1876,7 +1890,17 @@ function _getLayerRefs(key) {
 
 function _addLayerIfVisible(layer, key) {
   if (layerVisible[key] !== false) layer.addTo(map);
+  // microtask : l'appelant n'a pas encore assigné le calque à sa variable
+  queueMicrotask(_refreshLayerRows);
   return layer;
+}
+
+// Masque les lignes du panneau « Couches » qui n'ont aucun calque derrière
+function _refreshLayerRows() {
+  document.querySelectorAll('.layer-toggle-row').forEach(row => {
+    const key = row.querySelector('.layer-toggle-cb').dataset.key;
+    row.style.display = _getLayerRefs(key).length ? '' : 'none';
+  });
 }
 
 function toggleMapLayer(key) {
@@ -2247,6 +2271,7 @@ function kmlClearAll() {
   if (chips)    chips.innerHTML        = '';
   if (poi)      poi.innerHTML          = '';
   if (window._layerCtrlEl) window._layerCtrlEl.style.display = 'none';
+  _refreshLayerRows();
 }
 
 async function kmlRunExtraction() {

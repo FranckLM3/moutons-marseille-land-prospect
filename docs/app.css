@@ -553,6 +553,9 @@
       min-width: 280px !important;
       max-width: 420px !important;
       box-sizing: border-box !important;
+      /* Tient toujours dans la carte (petits écrans) : défile au lieu de déborder */
+      max-height: calc(100dvh - 160px);
+      overflow-y: auto;
     }
     /* Simple inline popups (POI, markers) get comfortable padding */
     .leaflet-popup-content > b:first-child,
@@ -993,6 +996,8 @@
   font-size: 11px;
   flex-shrink: 0;
 }
+/* Replié pendant qu'un popup est ouvert (sinon il masque son en-tête) */
+.map-layer-control.popup-open .mlc-body { display: none !important; }
 .mlc-body {
   border-top: 1px solid rgba(255,255,255,0.07);
   padding: 4px 0 6px;

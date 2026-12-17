@@ -36,7 +36,7 @@ let allFeatures      = [];
 let currentLayer     = null;
 let selectedCommunes = new Set(); // multiselect Set — rempli par buildCommuneChips()
 let allCommunes      = [];        // liste triée complète
-let minAreaHa        = 0.5;       // surface pâturable min en ha (défaut 5 000 m²)
+let minAreaHa        = 0.2;       // surface pâturable min en ha (défaut 2 000 m²)
 let showValidatedOnly = false;    // filtre sur parcelles validées par contributeurs
 let showOwnerKnownOnly = false;   // filtre sur parcelles avec propriétaire connu
 let selectedPropTypes = new Set(['public', 'semi-public', 'privé', 'indéterminé']); // filtre type propriétaire
@@ -817,9 +817,9 @@ async function applyFilters() {
 // ── Réinitialisation ──────────────────────────────────────────────────────
 async function resetFilters() {
   // Réinitialise surface pâturable
-  document.getElementById('area-slider').value = 5000;
-  minAreaHa = 0.5;
-  document.getElementById('area-value').textContent = '5 000 m²';
+  document.getElementById('area-slider').value = 2000;
+  minAreaHa = 0.2;
+  document.getElementById('area-value').textContent = '2 000 m²';
   if (validatedOnlyEl) validatedOnlyEl.checked = false;
   showValidatedOnly = false;
   if (ownerKnownOnlyEl) ownerKnownOnlyEl.checked = false;
@@ -1188,9 +1188,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // Forcer les sliders à leur valeur par défaut (évite restauration navigateur)
   const areaSlider = document.getElementById('area-slider');
   if (areaSlider) {
-    areaSlider.value = 5000;
-    minAreaHa = 0.5;
-    const m2 = 5000;
+    areaSlider.value = 2000;
+    minAreaHa = 0.2;
+    const m2 = 2000;
     document.getElementById('area-value').textContent = `${m2.toLocaleString('fr')} m²`;
   }
   const rteArea = document.getElementById('rte-area');

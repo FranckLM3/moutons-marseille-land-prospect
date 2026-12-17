@@ -156,7 +156,7 @@
         <div class="filter-section">
           <label>Prairie minimum</label>
           <div class="slider-row">
-            <input type="range" id="area-slider" min="0" max="20000" value="5000" step="500" />
+            <input type="range" id="area-slider" min="0" max="200000" value="2000" step="500" />
             <span id="area-value">5 000 m²</span>
           </div>
         </div>
@@ -296,8 +296,8 @@
           <div class="filter-section">
             <label>Prairie minimum <span id="rte-area-val" style="color:#4ade80">2 000 m²</span></label>
             <div class="slider-row">
-              <input type="range" id="rte-area" min="0" max="20000" value="2000" step="500"
-                oninput="document.getElementById('rte-area-val').textContent=Number(this.value).toLocaleString('fr')+' m²'" />
+              <input type="range" id="rte-area" min="0" max="200000" value="2000" step="500"
+                oninput="document.getElementById('rte-area-val').textContent=this.value>=10000?(this.value/10000).toLocaleString('fr')+' ha':Number(this.value).toLocaleString('fr')+' m²'" />
             </div>
           </div>
 
@@ -355,8 +355,8 @@
           <div class="filter-section" style="margin-top:10px">
             <label>Prairie minimum <span id="kml-area-val" style="color:#4ade80">2 000 m²</span></label>
             <div class="slider-row">
-              <input type="range" id="kml-area" min="0" max="20000" value="2000" step="500"
-                oninput="document.getElementById('kml-area-val').textContent=Number(this.value).toLocaleString('fr')+' m²'" />
+              <input type="range" id="kml-area" min="0" max="200000" value="2000" step="500"
+                oninput="document.getElementById('kml-area-val').textContent=this.value>=10000?(this.value/10000).toLocaleString('fr')+' ha':Number(this.value).toLocaleString('fr')+' m²'" />
             </div>
           </div>
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#18181b" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://api.openrouteservice.org https://overpass-api.de https://overpass.kumi.systems https://geo.api.gouv.fr https://api-adresse.data.gouv.fr https://nominatim.openstreetmap.org https://server.arcgisonline.com https://*.tile.openstreetmap.org; font-src 'self'; frame-src 'none'; object-src 'none';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co https://api.heigit.org https://overpass-api.de https://overpass.kumi.systems https://geo.api.gouv.fr https://api-adresse.data.gouv.fr https://nominatim.openstreetmap.org https://server.arcgisonline.com https://*.tile.openstreetmap.org; font-src 'self'; frame-src 'none'; object-src 'none';" />
   <title>Moutons Marseillais — Carte des terrains pâturables</title>
   <meta name="description" content="Carte interactive des zones pâturables de la métropole Aix-Marseille-Provence — Projet Moutons Marseillais" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2318181b'/><circle cx='16' cy='16' r='6' fill='%234ade80'/></svg>" />
@@ -299,8 +299,8 @@
           <div class="filter-section">
             <label>Prairie minimum <span id="rte-area-val" style="color:var(--accent)">2 000 m²</span></label>
             <div class="slider-row">
-              <input type="range" id="rte-area" min="0" max="200000" value="2000" step="500"
-                oninput="document.getElementById('rte-area-val').textContent=this.value>=10000?(this.value/10000).toLocaleString('fr')+' ha':Number(this.value).toLocaleString('fr')+' m²'" />
+              <input type="range" id="rte-area" min="0" max="100" value="24" step="1" aria-label="Prairie minimum"
+                oninput="document.getElementById('rte-area-val').textContent=formatArea(sliderToM2(this.value))" />
             </div>
           </div>
 
@@ -365,15 +365,15 @@
           <div class="filter-section" style="margin-top:10px">
             <label>Prairie minimum <span id="kml-area-val" style="color:var(--accent)">2 000 m²</span></label>
             <div class="slider-row">
-              <input type="range" id="kml-area" min="0" max="200000" value="2000" step="500"
-                oninput="document.getElementById('kml-area-val').textContent=this.value>=10000?(this.value/10000).toLocaleString('fr')+' ha':Number(this.value).toLocaleString('fr')+' m²'" />
+              <input type="range" id="kml-area" min="0" max="100" value="24" step="1" aria-label="Prairie minimum"
+                oninput="document.getElementById('kml-area-val').textContent=formatArea(sliderToM2(this.value))" />
             </div>
           </div>
 
           <div class="filter-section">
             <label>Rayon autour du trajet <span id="kml-radius-val" style="color:var(--accent)">2 km</span></label>
             <div class="slider-row">
-              <input type="range" id="kml-radius" min="1" max="5" value="2" step="1"
+              <input type="range" id="kml-radius" min="1" max="10" value="2" step="1"
                 oninput="document.getElementById('kml-radius-val').textContent=this.value+' km'" />
             </div>
           </div>

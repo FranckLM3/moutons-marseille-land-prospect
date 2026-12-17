@@ -1241,8 +1241,8 @@ document.addEventListener('DOMContentLoaded', () => {
   } catch (_) { /* données corrompues : ignorées */ }
   const rteArea = document.getElementById('rte-area');
   if (rteArea) {
-    rteArea.value = 2000;
-    document.getElementById('rte-area-val').textContent = '2 000 m²';
+    rteArea.value = m2ToSlider(AREA_DEFAULT);
+    document.getElementById('rte-area-val').textContent = formatArea(AREA_DEFAULT);
   }
 });
 
@@ -1447,6 +1447,9 @@ async function _findCorridorInMemory(segments, radiusKm, minArea) {
   return results;
 }
 
+// api.openrouteservice.org renvoie 410 depuis le 2026-04-28 : HeiGIT a déplacé l'API ici
+const ORS_BASE = 'https://api.heigit.org/openrouteservice';
+
 async function computeRoute(keepSelected = false) {
   const startAddr = document.getElementById('route-start').value.trim();
   const endAddr   = document.getElementById('route-end').value.trim();
@@ -1495,7 +1498,7 @@ async function computeRoute(keepSelected = false) {
       }));
     } catch (_) { /* stockage plein ou bloqué : sans conséquence */ }
 
-    const minArea   = parseInt(document.getElementById('rte-area').value);
+    const minArea   = sliderToM2(document.getElementById('rte-area').value);
     const radiusKm  = parseFloat(document.getElementById('rte-radius').value);
     const orsProfile = 'foot-hiking'; // transhumance à pied
     const orsKey   = window.ORS_API_KEY || '';
@@ -1504,7 +1507,7 @@ async function computeRoute(keepSelected = false) {
     // 2. Calcul du tracé de base A → étapes fixes → B pour obtenir la polyligne réelle
     setRouteStatus('Calcul du tracé de base…', '');
     const baseWaypoints = [ptA, ...fixedWaypoints, ptB];
-    const baseRes = await fetch(`https://api.openrouteservice.org/v2/directions/${orsProfile}/geojson`, {
+    const baseRes = await fetch(`${ORS_BASE}/v2/directions/${orsProfile}/geojson`, {
       method: 'POST',
       headers: { 'Authorization': orsKey, 'Content-Type': 'application/json; charset=utf-8', 'Accept': 'application/json, application/geo+json' },
       body: JSON.stringify({ coordinates: baseWaypoints.map(p => [p.lng, p.lat]) })
@@ -1537,14 +1540,14 @@ async function computeRoute(keepSelected = false) {
 
     // 5. Appel ORS final avec toutes les étapes
     setRouteStatus('Calcul de l\'itinéraire final…', '');
-    const orsRes = await fetch(`https://api.openrouteservice.org/v2/directions/${orsProfile}/geojson`, {
+    const orsRes = await fetch(`${ORS_BASE}/v2/directions/${orsProfile}/geojson`, {
       method: 'POST',
       headers: {
         'Authorization': orsKey,
         'Content-Type': 'application/json; charset=utf-8',
         'Accept': 'application/json, application/geo+json'
       },
-      body: JSON.stringify({ coordinates: waypoints.map(p => [p.lng, p.lat]) })
+      body: JSON.stringify({ coordinates: waypoints.map(p => [p.lng, p.lat]), elevation: true })
     });
     const orsData = await orsRes.json();
     if (!orsRes.ok) throw new Error('ORS : ' + (orsData.error?.message || orsRes.status));
@@ -1561,8 +1564,10 @@ async function computeRoute(keepSelected = false) {
     const durH  = Math.floor(troupeauDurMin / 60);
     const durStr = durH > 0 ? `${durH}h${String(troupeauDurMin % 60).padStart(2,'0')}` : `${troupeauDurMin} min`;
     // Dénivelé depuis ORS (ascent/descent en mètres)
-    const ascent  = Math.round(orsData.features[0].properties.summary.ascent  || 0);
-    const descent = Math.round(orsData.features[0].properties.summary.descent || 0);
+    // Avec elevation: true, ORS met le dénivelé dans properties (pas dans summary)
+    const orsProps = orsData.features[0].properties;
+    const ascent  = Math.round(orsProps.ascent  ?? orsProps.summary.ascent  ?? 0);
+    const descent = Math.round(orsProps.descent ?? orsProps.summary.descent ?? 0);
 
     // 5. Affichage carte
     _clearRouteLayers();
@@ -1847,7 +1852,9 @@ function _saveContact(id, patch) {
 function setContactStatus(id, v) { if (v in CONTACT_STATUSES) _saveContact(id, { status: v }); }
 function setContactNote(id, v) { _saveContact(id, { note: String(v).slice(0, 500) }); }
 function copyParcelInfo(id) {
-  const f = allFeatures.find(x => getParcelId(x) === id);
+  // En mode itinéraire, la parcelle peut venir d'une commune non chargée dans allFeatures
+  const pool = [...allFeatures, ...candidateParcels.map(c => c.feature), ...selectedParcels.map(c => c.feature)];
+  const f = pool.find(x => getParcelId(x) === id);
   if (!f) return;
   const p = f.properties || {};
   const lines = [
@@ -1887,6 +1894,7 @@ function exportExcel() {
   if (!filtered.length) { alert('Aucune zone à exporter.'); return; }
 
   const header = ['Commune', 'Surface (m²)', 'Prairie (m²)', '% Prairie', 'Propriétaire', 'SIREN', 'Type propriétaire', 'Suivi contact', 'Note contact'];
+  const contacts = _contactStore(); // lu une fois, pas à chaque ligne
   const rows   = filtered.map(f => {
     const p = f.properties || {};
     const pm2 = p.prairie_m2 ?? Math.round((p.area_m2 || 0) * (p.pct_prairie || 0) / 100);
@@ -1898,8 +1906,8 @@ function exportExcel() {
       p.denomination      || '',
       p.siren             || '',
       p.proprietaire_type || '',
-      CONTACT_STATUSES[getContact(getParcelId(f)).status] || '',
-      getContact(getParcelId(f)).note || '',
+      CONTACT_STATUSES[(contacts[getParcelId(f)] || {}).status] || '',
+      (contacts[getParcelId(f)] || {}).note || '',
     ];
   });
 
@@ -2415,7 +2423,8 @@ async function kmlRunExtraction() {
   if (poiSection) poiSection.innerHTML = '';
 
   const radiusKm = parseFloat(document.getElementById('kml-radius')?.value || '2') || 2;
-  const minArea  = parseInt(document.getElementById('kml-area')?.value    || '2000') || 2000;
+  const kmlAreaEl = document.getElementById('kml-area');
+  const minArea  = kmlAreaEl ? sliderToM2(kmlAreaEl.value) : AREA_DEFAULT;
 
   // ── Étape 1 : terrains ────────────────────────────────────────────────────
   progressLabel.textContent = 'Recherche des terrains…';

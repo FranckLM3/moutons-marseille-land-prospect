@@ -285,12 +285,12 @@ function updateFeedbackUI(parcelId) {
   const feedback = getParcelFeedback(parcelId);
   const statusEl = document.getElementById(`status-${domId}`);
   if (statusEl) {
-    const label = feedback.status === 'yes' ? '✅ Pâturable' : feedback.status === 'no' ? '🚫 Non pâturable' : '⏺️ Avis non défini';
+    const label = feedback.status === 'yes' ? 'Pâturable' : feedback.status === 'no' ? 'Non pâturable' : 'Avis non défini';
     statusEl.textContent = label;
   }
   const tagEl = document.getElementById(`tag-${domId}`);
   if (tagEl) {
-    tagEl.textContent = feedback.status === 'yes' ? '✅ Pâturable (contrib)' : feedback.status === 'no' ? '🚫 Non pâturable' : '⏺️ Avis non défini';
+    tagEl.textContent = feedback.status === 'yes' ? 'Pâturable (contrib)' : feedback.status === 'no' ? 'Non pâturable' : 'Avis non défini';
     tagEl.className = `tag ${feedback.status === 'yes' ? 'tag-green' : feedback.status === 'no' ? 'tag-red' : 'tag-gray'}`;
   }
   document.querySelectorAll(`[data-feedback-id="${domId}"]`).forEach(btn => {
@@ -352,7 +352,7 @@ setTimeout(() => loadCommunesGeo(), 0);
       L.DomEvent.disableScrollPropagation(el);
 
       const header = L.DomUtil.create('div', 'mlc-header', el);
-      header.innerHTML = '<span>🗺 Couches</span><span class="mlc-chevron">▾</span>';
+      header.innerHTML = '<span>Couches</span><span class="mlc-chevron">▾</span>';
 
       const body = L.DomUtil.create('div', 'mlc-body', el);
       body.innerHTML = LAYERS_CONFIG.map(({ key, color, label }) => {
@@ -438,9 +438,7 @@ async function initData() {
     if (!allCommunes.length) throw new Error('index.json vide ou introuvable');
 
     // Pré-sélectionner communes Marseille
-    allCommunes.forEach(name => {
-      if (name.toLowerCase().includes(DEFAULT_FILTER.toLowerCase())) selectedCommunes.add(name);
-    });
+    applyDefaultCommunes();
 
     // Charger les features des communes sélectionnées
     allFeatures = await fetchParcellesByCommunes([...selectedCommunes]);
@@ -483,9 +481,7 @@ function buildCommuneChips(skipExtract = false) {
     });
     allCommunes = [...seen].sort((a, b) => a.localeCompare(b, 'fr'));
     // Pré-sélectionner les communes Marseille
-    allCommunes.forEach(name => {
-      if (name.toLowerCase().includes(DEFAULT_FILTER.toLowerCase())) selectedCommunes.add(name);
-    });
+    applyDefaultCommunes();
   }
   // Mode Supabase : allCommunes et selectedCommunes déjà remplis par initData()
 
@@ -604,13 +600,54 @@ function getSelectedCommunesBounds() {
 }
 
 // ── Sliders ───────────────────────────────────────────────────────────────
-document.getElementById('area-slider').addEventListener('input', function() {
-  const m2 = parseInt(this.value);
+// ── Surface minimale : échelle logarithmique (500 m² → 20 ha) ─────────────
+const AREA_MIN = 500, AREA_MAX = 200000, AREA_DEFAULT = 2000;
+function sliderToM2(v) {
+  v = Number(v);
+  if (v <= 0) return 0;
+  const raw = AREA_MIN * Math.pow(AREA_MAX / AREA_MIN, (v - 1) / 99);
+  const step = raw < 10000 ? 500 : raw < 50000 ? 5000 : 10000;
+  return Math.round(raw / step) * step;
+}
+function m2ToSlider(m2) {
+  return m2 <= 0 ? 0 : Math.min(100, Math.max(1, Math.round(1 + 99 * Math.log(m2 / AREA_MIN) / Math.log(AREA_MAX / AREA_MIN))));
+}
+function formatArea(m2) {
+  return m2 < 10000 ? `${m2.toLocaleString('fr')} m²`
+    : `${(m2 / 10000).toLocaleString('fr', { maximumFractionDigits: 1 })} ha`;
+}
+function setMinArea(m2) {
+  document.getElementById('area-slider').value = m2ToSlider(m2);
   minAreaHa = m2 / 10000;
-  const label = m2 === 0 ? '0 m²'
-    : m2 < 10000 ? `${m2.toLocaleString('fr')} m²`
-    : `${(m2 / 10000).toLocaleString('fr', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ha`;
-  document.getElementById('area-value').textContent = label;
+  document.getElementById('area-value').textContent = formatArea(m2);
+  document.querySelectorAll('.area-preset').forEach(b => b.classList.toggle('active', Number(b.dataset.m2) === m2));
+}
+function setMinAreaAndRender(m2) { setMinArea(m2); _renderFilters(); }
+
+// ── État dans l'URL (#c=Commune|Commune&a=surface m²) : vue partageable ───
+function readUrlState() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const a = parseInt(p.get('a'), 10);
+  return { communes: (p.get('c') || '').split('|').filter(Boolean), area: Number.isFinite(a) && a >= 0 && a <= AREA_MAX ? a : null };
+}
+function saveUrlState() {
+  const p = new URLSearchParams();
+  const m2 = Math.round(minAreaHa * 10000);
+  if (m2 !== AREA_DEFAULT) p.set('a', m2);
+  const isDefault = selectedCommunes.size > 0 && [...selectedCommunes].every(n => n.toLowerCase().includes(DEFAULT_FILTER.toLowerCase()));
+  if (!isDefault && selectedCommunes.size && selectedCommunes.size <= 40) p.set('c', [...selectedCommunes].join('|'));
+  const h = p.toString();
+  history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
+}
+function applyDefaultCommunes() {
+  const fromUrl = readUrlState().communes.filter(n => allCommunes.includes(n));
+  if (fromUrl.length) { fromUrl.forEach(n => selectedCommunes.add(n)); return; }
+  allCommunes.forEach(name => {
+    if (name.toLowerCase().includes(DEFAULT_FILTER.toLowerCase())) selectedCommunes.add(name);
+  });
+}
+document.getElementById('area-slider').addEventListener('input', function() {
+  setMinArea(sliderToM2(this.value));
   _renderFilters(); // pas de réseau — filtre local uniquement
 });
 
@@ -748,6 +785,7 @@ function getFiltered() {
 
 // ── Rendu filtre (Leaflet uniquement, sans réseau) ───────────────────────
 function _renderFilters() {
+  saveUrlState();
   const filtered = getFiltered();
 
   if (currentLayer) map.removeLayer(currentLayer);
@@ -817,9 +855,7 @@ async function applyFilters() {
 // ── Réinitialisation ──────────────────────────────────────────────────────
 async function resetFilters() {
   // Réinitialise surface pâturable
-  document.getElementById('area-slider').value = 2000;
-  minAreaHa = 0.2;
-  document.getElementById('area-value').textContent = '2 000 m²';
+  setMinArea(AREA_DEFAULT);
   if (validatedOnlyEl) validatedOnlyEl.checked = false;
   showValidatedOnly = false;
   if (ownerKnownOnlyEl) ownerKnownOnlyEl.checked = false;
@@ -1188,11 +1224,20 @@ document.addEventListener('DOMContentLoaded', () => {
   // Forcer les sliders à leur valeur par défaut (évite restauration navigateur)
   const areaSlider = document.getElementById('area-slider');
   if (areaSlider) {
-    areaSlider.value = 2000;
-    minAreaHa = 0.2;
-    const m2 = 2000;
-    document.getElementById('area-value').textContent = `${m2.toLocaleString('fr')} m²`;
+    const u = readUrlState().area;
+    setMinArea(u != null ? u : AREA_DEFAULT);
   }
+  // Dernier itinéraire utilisé (transhumance annuelle : on repart de l'an passé)
+  try {
+    const saved = JSON.parse(localStorage.getItem('moutons_route') || 'null');
+    if (saved) {
+      document.getElementById('route-start').value = saved.start || '';
+      document.getElementById('route-end').value   = saved.end || '';
+      if (saved.pace)   { const e = document.getElementById('rte-pace');   e.value = saved.pace;   e.dispatchEvent(new Event('input')); }
+      if (saved.radius) { const e = document.getElementById('rte-radius'); e.value = saved.radius; e.dispatchEvent(new Event('input')); }
+      (saved.waypoints || []).forEach(w => { addWaypointField(); const f = [...document.querySelectorAll('.waypoint-input')].pop(); if (f) f.value = w; });
+    }
+  } catch (_) { /* données corrompues : ignorées */ }
   const rteArea = document.getElementById('rte-area');
   if (rteArea) {
     rteArea.value = 2000;
@@ -1411,7 +1456,7 @@ async function computeRoute(keepSelected = false) {
   if (!keepSelected) selectedParcels = [];
 
   const btn = document.getElementById('btn-route');
-  btn.disabled = true; btn.textContent = '⏳ Calcul…';
+  btn.disabled = true; btn.textContent = 'Calcul…';
   setRouteStatus('Géocodage des adresses…', '');
 
   try {
@@ -1440,6 +1485,14 @@ async function computeRoute(keepSelected = false) {
     }
 
     lastPtA = ptA; lastPtB = ptB;
+    try {
+      localStorage.setItem('moutons_route', JSON.stringify({
+        start: startAddr, end: endAddr,
+        pace: document.getElementById('rte-pace').value,
+        radius: document.getElementById('rte-radius').value,
+        waypoints: wpInputs.map(i => i.value.trim()).filter(Boolean),
+      }));
+    } catch (_) { /* stockage plein ou bloqué : sans conséquence */ }
 
     const minArea   = parseInt(document.getElementById('rte-area').value);
     const radiusKm  = parseFloat(document.getElementById('rte-radius').value);
@@ -1501,8 +1554,9 @@ async function computeRoute(keepSelected = false) {
     const routeGeojson = orsData.features[0].geometry;
     const distKm  = (orsData.features[0].properties.summary.distance / 1000).toFixed(1);
     // Vitesse troupeau ~3 km/h (vs 5 km/h randonneur solo)
+    const paceKmDay = parseInt(document.getElementById('rte-pace')?.value, 10) || 20;
     const troupeauDurMin = Math.round((orsData.features[0].properties.summary.distance / 1000) / 3 * 60);
-    const troupeauDays   = (orsData.features[0].properties.summary.distance / 1000 / 20).toFixed(1); // ~20 km/jour
+    const troupeauDays   = (orsData.features[0].properties.summary.distance / 1000 / paceKmDay).toFixed(1);
     const durH  = Math.floor(troupeauDurMin / 60);
     const durStr = durH > 0 ? `${durH}h${String(troupeauDurMin % 60).padStart(2,'0')}` : `${troupeauDurMin} min`;
     // Dénivelé depuis ORS (ascent/descent en mètres)
@@ -1530,7 +1584,7 @@ async function computeRoute(keepSelected = false) {
             const btn = `<div style="padding:0 0 6px">
               <button onclick="addParcelToRoute('${fidEsc}')"
                 style="width:100%;padding:8px 0;background:#fb923c;color:#111;border:none;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer">
-                ➕ Ajouter à l'itinéraire
+                Ajouter à l'itinéraire
               </button>
             </div>`;
             return btn + buildPopup(feature);
@@ -2300,7 +2354,7 @@ async function kmlRunExtraction() {
   const runBtn        = document.getElementById('kml-run-btn');
   progressWrap.style.display = 'block';
   runBtn.disabled            = true;
-  runBtn.textContent         = '⏳ Analyse…';
+  runBtn.textContent         = 'Analyse…';
   document.getElementById('kml-results').innerHTML    = '';
   document.getElementById('kml-stats').style.display  = 'none';
   const poiSection = document.getElementById('kml-poi-section');
@@ -2349,7 +2403,7 @@ async function kmlRunExtraction() {
   progressBar.style.width   = '100%';
   setTimeout(() => { progressWrap.style.display = 'none'; }, 400);
   runBtn.disabled   = false;
-  runBtn.textContent = '↺ Relancer l\'analyse';
+  runBtn.textContent = 'Relancer l\'analyse';
 
   if (!localities.length) alert('Aucune commune trouvée. Vérifiez que vos fichiers contiennent des tracés linéaires.');
 }

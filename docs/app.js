@@ -971,6 +971,7 @@ function buildPopup(feature) {
       </div>
       <div class="popup-tags" style="margin-top:8px">${feedbackTag}${propTypeTag}</div>
       ${detailsToggle}
+      ${buildContactBlock(p, parcelId)}
       <div class="popup-feedback">
         <div class="popup-feedback-title">Mon avis</div>
         <div class="popup-feedback-status" id="status-${domId}">${feedbackLabel}</div>
@@ -1830,11 +1831,62 @@ function _exportXlsx(headerRow, dataRows, filename, sheetName = 'Données') {
   XLSX.writeFile(wb, `${filename}.xlsx`);
 }
 
+
+// ── Contact propriétaires : suivi local + aides ──────────────────────────
+const CONTACT_KEY = 'moutons_contact_v1';
+const CONTACT_STATUSES = { '': 'Pas encore contacté', a_contacter: 'À contacter', contacte: 'Contacté, en attente', accord: 'Accord', refus: 'Refus' };
+function _contactStore() {
+  try { return JSON.parse(localStorage.getItem(CONTACT_KEY) || '{}'); } catch (_) { return {}; }
+}
+function getContact(id) { return _contactStore()[id] || { status: '', note: '' }; }
+function _saveContact(id, patch) {
+  const s = _contactStore();
+  s[id] = { ...(s[id] || { status: '', note: '' }), ...patch, date: new Date().toISOString().slice(0, 10) };
+  try { localStorage.setItem(CONTACT_KEY, JSON.stringify(s)); } catch (_) { /* stockage bloqué */ }
+}
+function setContactStatus(id, v) { if (v in CONTACT_STATUSES) _saveContact(id, { status: v }); }
+function setContactNote(id, v) { _saveContact(id, { note: String(v).slice(0, 500) }); }
+function copyParcelInfo(id) {
+  const f = allFeatures.find(x => getParcelId(x) === id);
+  if (!f) return;
+  const p = f.properties || {};
+  const lines = [
+    `Propriétaire : ${p.denomination || 'inconnu'}${p.siren ? ' (SIREN ' + p.siren + ')' : ''}`,
+    `Parcelle cadastrale : ${id} — ${p.nom_commune || ''}`,
+    `Surface : ${(p.area_m2 || 0).toLocaleString('fr')} m², prairie ${Math.round(p.prairie_m2 ?? (p.area_m2 || 0) * (p.pct_prairie || 0) / 100).toLocaleString('fr')} m²`,
+  ].join('\n');
+  navigator.clipboard?.writeText(lines).then(() => {
+    const b = document.getElementById('copy-' + makeDomId(id));
+    if (b) { b.textContent = 'Copié'; setTimeout(() => { b.textContent = 'Copier la fiche'; }, 1500); }
+  });
+}
+function buildContactBlock(p, parcelId) {
+  const idAttr = escapeForAttr(parcelId);
+  const dom = makeDomId(parcelId);
+  const c = getContact(parcelId);
+  const commune = String(p.nom_commune || '').replace(/\s+\d+(er|e)\s+Arrondissement/i, '').trim();
+  const mairie = `https://lannuaire.service-public.fr/recherche?whoWhat=${encodeURIComponent('mairie ' + commune)}`;
+  const opts = Object.entries(CONTACT_STATUSES).map(([k, l]) => `<option value="${k}"${k === c.status ? ' selected' : ''}>${l}</option>`).join('');
+  const hint = p.denomination
+    ? (p.siren ? `<a class="popup-link" href="https://annuaire-entreprises.data.gouv.fr/entreprise/${encodeURIComponent(p.siren)}" target="_blank" rel="noopener">Coordonnées de l'organisme →</a>` : '')
+    : `<span style="color:var(--text-md);font-size:11px">Propriétaire non public : la mairie ou le service de la publicité foncière peut transmettre une demande.</span>`;
+  return `<div class="popup-contact">
+    <div class="popup-feedback-title">Contacter le propriétaire</div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      ${hint}
+      <a class="popup-link" href="${mairie}" target="_blank" rel="noopener">Mairie de ${escapeHtml(commune)} →</a>
+      <button class="btn btn-ghost" id="copy-${dom}" style="font-size:11px;padding:4px 8px" onclick="copyParcelInfo('${idAttr}')">Copier la fiche</button>
+      <select class="route-input" style="font-size:12px" aria-label="Suivi du contact" onchange="setContactStatus('${idAttr}', this.value)">${opts}</select>
+      <input class="route-input" style="font-size:12px" maxlength="500" placeholder="Note : nom, téléphone, date de rappel" value="${escapeHtml(c.note || '')}" onchange="setContactNote('${idAttr}', this.value)" />
+    </div>
+  </div>`;
+}
+
 function exportExcel() {
   const filtered = getFiltered();
   if (!filtered.length) { alert('Aucune zone à exporter.'); return; }
 
-  const header = ['Commune', 'Surface (m²)', 'Prairie (m²)', '% Prairie', 'Propriétaire', 'SIREN', 'Type propriétaire'];
+  const header = ['Commune', 'Surface (m²)', 'Prairie (m²)', '% Prairie', 'Propriétaire', 'SIREN', 'Type propriétaire', 'Suivi contact', 'Note contact'];
   const rows   = filtered.map(f => {
     const p = f.properties || {};
     const pm2 = p.prairie_m2 ?? Math.round((p.area_m2 || 0) * (p.pct_prairie || 0) / 100);
@@ -1846,6 +1898,8 @@ function exportExcel() {
       p.denomination      || '',
       p.siren             || '',
       p.proprietaire_type || '',
+      CONTACT_STATUSES[getContact(getParcelId(f)).status] || '',
+      getContact(getParcelId(f)).note || '',
     ];
   });
 

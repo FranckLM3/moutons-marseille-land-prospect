@@ -815,7 +815,7 @@ function _renderFilters() {
 
   if (filtered.length > 0) {
     const activeTab = document.querySelector('.sidebar-tab.active')?.dataset?.tab;
-    if (activeTab !== 'route') {
+    if (activeTab !== 'route' && !addrMarker) { // une adresse cherchée garde la vue sur son coin
       try { map.fitBounds(currentLayer.getBounds(), { padding: [20, 20], maxZoom: 14 }); } catch(_) {}
     }
   }
@@ -1096,7 +1096,7 @@ async function geocode(address) {
 }
 
 // ── Autocomplete adresse (API adresse data.gouv.fr) ───────────────────────
-function setupAddressAutocomplete(input) {
+function setupAddressAutocomplete(input, onPick) {
   let _acTimer = null;
   let _acList  = null;
 
@@ -1130,6 +1130,7 @@ function setupAddressAutocomplete(input) {
           geocodeCache[item.label] = { lat: item.lat, lng: item.lng, label: item.label };
         }
         removeDropdown();
+        if (onPick) onPick(item.label);
       });
       ul.appendChild(li);
     });
@@ -1187,10 +1188,41 @@ function setupAddressAutocomplete(input) {
       input.value = prev.textContent;
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       removeDropdown();
+      if (e.key === 'Enter' && onPick) onPick(input.value.trim());
     } else if (e.key === 'Escape') {
       removeDropdown();
     }
   });
+}
+
+
+// ── Recherche par adresse : centre la carte et charge les communes du coin ─
+let addrMarker = null;
+async function goToAddress(query) {
+  const status = document.getElementById('addr-status');
+  if (!query) { clearAddressSearch(); return; }
+  status.className = 'route-status'; status.textContent = 'Recherche…';
+  try {
+    const pt = await geocode(query);
+    // Communes dont l'emprise contient le point (souvent 1 à 3 : on garde les voisines)
+    const around = communeIndex.filter(c => c.bbox && pt.lng >= c.bbox[0] && pt.lng <= c.bbox[2] && pt.lat >= c.bbox[1] && pt.lat <= c.bbox[3]);
+    if (!around.length) { status.className = 'route-status err'; status.textContent = 'Hors de la zone couverte'; return; }
+    around.forEach(c => selectedCommunes.add(c.name));
+    if (addrMarker) map.removeLayer(addrMarker);
+    addrMarker = L.circleMarker([pt.lat, pt.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#e5857f', fillOpacity: 1 })
+      .bindTooltip(pt.label.split(',')[0]).addTo(map);
+    refreshCommuneChips();
+    await applyFilters();
+    map.setView([pt.lat, pt.lng], 15);
+    status.className = 'route-status ok'; status.textContent = pt.label.split(',').slice(0, 2).join(',');
+  } catch (_) {
+    status.className = 'route-status err'; status.textContent = 'Adresse introuvable';
+  }
+}
+function clearAddressSearch() {
+  if (addrMarker) { map.removeLayer(addrMarker); addrMarker = null; }
+  const s = document.getElementById('addr-status'); if (s) s.textContent = '';
+  const i = document.getElementById('addr-search'); if (i) i.value = '';
 }
 
 // ── Welcome overlay ──────────────────────────────────────────────────────
@@ -1221,6 +1253,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const el = document.getElementById(id);
     if (el) setupAddressAutocomplete(el);
   });
+  const addrEl = document.getElementById('addr-search');
+  if (addrEl) {
+    setupAddressAutocomplete(addrEl, goToAddress);
+    addrEl.addEventListener('input', () => { if (!addrEl.value.trim()) clearAddressSearch(); });
+  }
 
   // Forcer les sliders à leur valeur par défaut (évite restauration navigateur)
   const areaSlider = document.getElementById('area-slider');

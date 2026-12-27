@@ -138,6 +138,15 @@
       <div class="sidebar-section">
 
         <div class="filter-section">
+          <label for="addr-search">Explorer autour d'une adresse</label>
+          <div class="ac-wrap">
+            <input type="search" id="addr-search" class="route-input" autocomplete="off"
+                   placeholder="Ex : 12 chemin de Saint-Menet, Marseille" />
+          </div>
+          <div class="route-status" id="addr-status"></div>
+        </div>
+
+        <div class="filter-section">
           <label>Communes</label>
           <div style="display:flex;gap:4px;margin-bottom:5px">
             <button class="btn btn-ghost" style="font-size:10px;padding:3px 8px" onclick="selectAllCommunes()">Toutes</button>
